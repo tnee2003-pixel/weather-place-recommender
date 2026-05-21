@@ -13,16 +13,26 @@ import {
   rankPlaces,
   type ScoreContext,
 } from "@/lib/recommend";
-import { searchPlaces } from "@/lib/places";
+import {
+  enrichWithImages,
+  enrichWithTags,
+  searchPlaces,
+} from "@/lib/places";
 import { getWeather, resolveTimeOfDay } from "@/lib/weather";
-import type { EmotionKeyword, RecommendResponse } from "@/lib/types";
+import type {
+  PlaceCategory,
+  PlaceGroup,
+  RecommendResponse,
+} from "@/lib/types";
+import { GROUP_TO_CATEGORIES } from "@/lib/types";
 
-const VALID_EMOTIONS: EmotionKeyword[] = [
-  "healing",
-  "lively",
-  "aesthetic",
-  "focus",
-  "cozy",
+const VALID_GROUPS: PlaceGroup[] = [
+  "food",
+  "cafe",
+  "culture",
+  "shopping",
+  "nature",
+  "activity",
 ];
 
 export async function POST(req: NextRequest) {
@@ -36,10 +46,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { lat, lon, emotions } = (body ?? {}) as {
+  const { lat, lon, groups } = (body ?? {}) as {
     lat?: unknown;
     lon?: unknown;
-    emotions?: unknown;
+    groups?: unknown;
   };
 
   // 입력 검증(시스템 경계)
@@ -57,11 +67,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const selectedEmotions: EmotionKeyword[] = Array.isArray(emotions)
-    ? emotions.filter((e): e is EmotionKeyword =>
-        VALID_EMOTIONS.includes(e as EmotionKeyword),
+  const selectedGroups: PlaceGroup[] = Array.isArray(groups)
+    ? groups.filter((g): g is PlaceGroup =>
+        VALID_GROUPS.includes(g as PlaceGroup),
       )
     : [];
+
+  // 선택된 그룹을 내부 카테고리로 펼침. 미선택이면 빈 배열 → pickSearchCategories에서 전체 허용.
+  const allowedCategories: PlaceCategory[] = selectedGroups.flatMap(
+    (g) => GROUP_TO_CATEGORIES[g],
+  );
 
   const coords = { lat, lon };
 
@@ -77,11 +92,10 @@ export async function POST(req: NextRequest) {
     const ctx: ScoreContext = {
       weather,
       timeOfDay,
-      emotions: selectedEmotions,
     };
 
-    // 2단계: 날씨+감정으로 검색 카테고리 결정
-    const categories = pickSearchCategories(ctx, 4);
+    // 2단계: (사용자 선택 그룹 풀 안에서) 날씨+감정으로 검색 카테고리 결정
+    const categories = pickSearchCategories(ctx, 4, allowedCategories);
 
     // 3단계: 장소 검색 (카테고리 병렬, 캐시 10분; 감정은 점수화에만 쓰므로 키에서 제외)
     const { places, usedMock } = await withCache(
@@ -103,11 +117,21 @@ export async function POST(req: NextRequest) {
     // 4단계: 점수화/정렬 (순수 함수)
     const ranked = rankPlaces(places, ctx).slice(0, 12);
 
+    // 5단계: 상위 결과에 이미지·블로그 태그 병렬 부착
+    const [withImages, withTags] = await Promise.all([
+      enrichWithImages(ranked),
+      enrichWithTags(ranked),
+    ]);
+    const enriched = withImages.map((p, i) => ({
+      ...p,
+      tags: withTags[i].tags,
+    }));
+
     const response: RecommendResponse = {
       weather,
       timeOfDay,
       usedMockPlaces: usedMock,
-      places: ranked,
+      places: enriched,
     };
     return NextResponse.json(response);
   } catch (err) {

@@ -1,28 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import type { EmotionKeyword, RecommendResponse } from "@/lib/types";
+import type { PlaceGroup, RecommendResponse } from "@/lib/types";
+import { getWeatherTheme } from "@/lib/weatherTheme";
 
-const EMOTIONS: { key: EmotionKeyword; label: string }[] = [
-  { key: "healing", label: "힐링·차분" },
-  { key: "lively", label: "활기·신남" },
-  { key: "aesthetic", label: "감성·분위기" },
-  { key: "focus", label: "집중·생산성" },
-  { key: "cozy", label: "위로·아늑" },
+const GROUPS: { key: PlaceGroup; label: string }[] = [
+  { key: "food", label: "🍽 식당" },
+  { key: "cafe", label: "☕ 카페·디저트" },
+  { key: "culture", label: "🎨 문화·전시" },
+  { key: "shopping", label: "🛍 쇼핑" },
+  { key: "nature", label: "🌳 자연·산책" },
+  { key: "activity", label: "🎢 액티비티" },
 ];
 
 type Status = "idle" | "locating" | "loading" | "done" | "error";
 
 export default function Home() {
-  const [emotions, setEmotions] = useState<EmotionKeyword[]>([]);
+  const [groups, setGroups] = useState<PlaceGroup[]>([]);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RecommendResponse | null>(null);
   const [city, setCity] = useState("");
 
-  function toggleEmotion(k: EmotionKeyword) {
-    setEmotions((prev) =>
-      prev.includes(k) ? prev.filter((e) => e !== k) : [...prev, k],
+  function toggleGroup(k: PlaceGroup) {
+    setGroups((prev) =>
+      prev.includes(k) ? prev.filter((g) => g !== k) : [...prev, k],
     );
   }
 
@@ -33,7 +35,7 @@ export default function Home() {
       const res = await fetch("/api/recommend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lat, lon, emotions }),
+        body: JSON.stringify({ lat, lon, groups }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -99,33 +101,33 @@ export default function Home() {
   const busy = status === "locating" || status === "loading";
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-5 py-10">
+    <main className="w-full px-5 py-10 sm:px-8 lg:px-12">
       <h1 className="text-2xl font-bold sm:text-3xl">
         오늘 날씨엔, 여기 어때요?
       </h1>
       <p className="mt-2 text-sm text-gray-500">
-        실시간 날씨 · 미세먼지 · 감정 키워드를 함께 고려해 주변 장소를 추천합니다.
+        실시간 날씨와 미세먼지를 고려해 주변 장소를 추천합니다.
       </p>
 
       <section className="mt-8">
         <p className="mb-3 text-sm font-medium">
-          기분/원하는 분위기 (복수 선택 가능)
+          어떤 곳을 찾으세요? (복수 선택 가능, 미선택 시 전체)
         </p>
         <div className="flex flex-wrap gap-2">
-          {EMOTIONS.map((e) => {
-            const active = emotions.includes(e.key);
+          {GROUPS.map((g) => {
+            const active = groups.includes(g.key);
             return (
               <button
-                key={e.key}
+                key={g.key}
                 type="button"
-                onClick={() => toggleEmotion(e.key)}
+                onClick={() => toggleGroup(g.key)}
                 className={`rounded-full border px-4 py-2 text-sm transition ${
                   active
                     ? "border-blue-600 bg-blue-600 text-white"
                     : "border-gray-300 bg-white text-gray-700 hover:border-gray-400"
                 }`}
               >
-                {e.label}
+                {g.label}
               </button>
             );
           })}
@@ -170,47 +172,114 @@ export default function Home() {
         </p>
       )}
 
-      {status === "done" && result && (
+      {status === "done" && result && (() => {
+        const theme = getWeatherTheme(result.weather);
+        return (
         <section className="mt-8">
-          <div className="rounded-xl bg-gray-50 p-4 text-sm">
-            <span className="font-medium">현재 날씨</span> ·{" "}
-            {result.weather.summary}, {Math.round(result.weather.temperature)}°C
-            (체감 {Math.round(result.weather.apparentTemperature)}°C)
-            {result.weather.pm10 != null && (
-              <> · 미세먼지 {Math.round(result.weather.pm10)}㎍/㎥</>
-            )}
+          <div
+            className={`rounded-2xl p-6 shadow-sm ${theme.background} ${theme.text}`}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className={`text-xs uppercase tracking-wider ${theme.subtext}`}>
+                  현재 날씨
+                </p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-4xl font-semibold leading-none">
+                    {Math.round(result.weather.temperature)}°
+                  </span>
+                  <span className="text-base font-medium">
+                    {result.weather.summary}
+                  </span>
+                </div>
+                <p className={`mt-2 text-sm ${theme.subtext}`}>
+                  체감 {Math.round(result.weather.apparentTemperature)}°
+                  {result.weather.pm10 != null && (
+                    <> · 미세먼지 {Math.round(result.weather.pm10)}㎍/㎥</>
+                  )}
+                </p>
+              </div>
+              <span className="text-5xl leading-none">{theme.icon}</span>
+            </div>
             {result.usedMockPlaces && (
-              <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+              <span className="mt-4 inline-block rounded bg-white/80 px-2 py-0.5 text-xs font-medium text-amber-800">
                 mock 장소 데이터 (Kakao 키 미설정)
               </span>
             )}
           </div>
 
-          <ul className="mt-4 flex flex-col gap-3">
+          <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {result.places.map((p) => (
-              <li key={p.id} className="rounded-xl border border-gray-200 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <a
-                      href={p.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-semibold hover:underline"
-                    >
-                      {p.name}
-                    </a>
-                    <p className="mt-1 text-xs text-gray-500">{p.address}</p>
-                    <p className="mt-2 text-sm text-blue-700">{p.reason}</p>
+              <li key={p.id}>
+                <a
+                  href={p.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex h-full flex-col overflow-hidden rounded-xl border border-gray-200 transition hover:border-blue-400 hover:shadow-md"
+                >
+                  <div className="relative aspect-square w-full overflow-hidden bg-gray-100">
+                    {p.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={p.imageUrl}
+                        alt={p.name}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={(ev) => {
+                          ev.currentTarget.style.display = "none";
+                        }}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-4xl text-gray-400">
+                        📍
+                      </div>
+                    )}
+                    <span className="absolute right-2 top-2 rounded-lg bg-blue-600/90 px-2 py-1 text-xs font-medium text-white shadow-sm">
+                      {Math.round(p.score * 100)}점
+                    </span>
                   </div>
-                  <span className="shrink-0 rounded-lg bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
-                    {Math.round(p.score * 100)}점
-                  </span>
-                </div>
+                  <div className="flex flex-1 flex-col p-3">
+                    <p className="truncate font-semibold">{p.name}</p>
+                    {p.categoryDetail && (
+                      <p className="mt-0.5 truncate text-[11px] text-gray-400">
+                        {p.categoryDetail
+                          .split(">")
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                          .slice(1)
+                          .join(" › ") || p.categoryDetail}
+                      </p>
+                    )}
+                    <p className="mt-1 truncate text-xs text-gray-500">
+                      {p.address}
+                    </p>
+                    <p className="mt-2 text-xs text-amber-600">
+                      ★ {p.rating.toFixed(1)}
+                    </p>
+                    <p className="mt-2 line-clamp-2 text-sm text-blue-700">
+                      {p.reason}
+                    </p>
+                    {p.tags && p.tags.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {p.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700"
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </a>
               </li>
             ))}
           </ul>
         </section>
-      )}
+        );
+      })()}
     </main>
   );
 }
